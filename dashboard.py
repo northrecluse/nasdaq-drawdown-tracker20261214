@@ -937,6 +937,15 @@ def build_dashboard_html(
     return `${{n >= 0 ? "+" : ""}}${{n.toFixed(dec)}}%`;
   }}
 
+  function fmtVol(v) {{
+    const n = Number(v || 0);
+    if (!Number.isFinite(n) || n <= 0) return "--";
+    if (n >= 1e9) return `${{(n / 1e9).toFixed(2)}}B`;
+    if (n >= 1e6) return `${{(n / 1e6).toFixed(2)}}M`;
+    if (n >= 1e3) return `${{(n / 1e3).toFixed(1)}}K`;
+    return String(Math.round(n));
+  }}
+
   function calcSMA(closes, win) {{
     const out = new Array(closes.length).fill(null);
     if (closes.length < win) return out;
@@ -1067,7 +1076,6 @@ def build_dashboard_html(
   function renderTables() {{
     const rep = REPORTS[activeIdx];
 
-    // Left table: Multi-period metrics
     const pBody = document.getElementById("periodTableBody");
     pBody.innerHTML = "";
     const periods = rep.period_metrics || [];
@@ -1087,7 +1095,6 @@ def build_dashboard_html(
       pBody.appendChild(tr);
     }});
 
-    // Right table: Annual metrics (newest year on top)
     const aBody = document.getElementById("annualTableBody");
     aBody.innerHTML = "";
     const annuals = [...(rep.annual_metrics || [])].reverse();
@@ -1211,10 +1218,12 @@ def build_dashboard_html(
     let maxVal = -Infinity;
     let maxBarLocal = 0;
     let minBarLocal = 0;
+    let slicePeakHigh = -Infinity;
 
     slice.forEach((b, i) => {{
       if (b.low < minVal) {{ minVal = b.low; minBarLocal = i; }}
       if (b.high > maxVal) {{ maxVal = b.high; maxBarLocal = i; }}
+      if (b.high > slicePeakHigh) slicePeakHigh = b.high;
       if (overlays.ma20 && ma20All[startIdx + i] !== null) {{
         minVal = Math.min(minVal, ma20All[startIdx + i]);
         maxVal = Math.max(maxVal, ma20All[startIdx + i]);
@@ -1229,14 +1238,13 @@ def build_dashboard_html(
       }}
     }});
 
-    if (overlays.athLine) maxVal = Math.max(maxVal, rep.intraday_ath.peak_price);
-    if (overlays.w52Line) maxVal = Math.max(maxVal, rep.week_52_high.peak_price);
-
     if (!Number.isFinite(minVal) || !Number.isFinite(maxVal) || maxVal <= minVal) {{
       minVal = 0;
       maxVal = 100;
     }}
-    const padY = (maxVal - minVal) * 0.09;
+
+    // Auto-scale Y axis strictly to active slice range + padding
+    const padY = (maxVal - minVal) * 0.08;
     minVal -= padY;
     maxVal += padY;
 
@@ -1269,7 +1277,7 @@ def build_dashboard_html(
       ctx.fillText(slice[idx].date, xOf(idx), height - 7);
     }}
 
-    // Reference lines: ATH & 52W High
+    // Reference lines: ATH & 52W High (only drawn inside axis if within [minVal, maxVal])
     function drawRefLine(price, color, label, offsetY = -5) {{
       if (price < minVal || price > maxVal) return;
       const y = yOf(price);
@@ -1334,6 +1342,22 @@ def build_dashboard_html(
     ctx.stroke();
     ctx.restore();
 
+    // Top-left out-of-range ATH note if ATH > maxVal
+    let topLeftTextY = padT + 12;
+    if (overlays.athLine && rep.intraday_ath.peak_price > maxVal) {{
+      ctx.save();
+      ctx.fillStyle = cssVar("--ath-line");
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(
+        `全历史ATH ${{fmtNum(rep.intraday_ath.peak_price, 0)}} (高于当前区间范围)`,
+        padL + 6,
+        topLeftTextY
+      );
+      ctx.restore();
+      topLeftTextY += 15;
+    }}
+
     // Extremes horizontal dashed lines + markers
     if (overlays.extremes && slice.length > 0) {{
       const hiB = slice[maxBarLocal];
@@ -1357,7 +1381,7 @@ def build_dashboard_html(
       ctx.fill();
       ctx.font = "11px sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText(`区间最高 ${{fmtNum(hiB.high, 0)}} (${{hiB.date}})`, padL + 6, hy - 5);
+      ctx.fillText(`区间最高 ${{fmtNum(hiB.high, 0)}} (${{hiB.date}})`, padL + 6, Math.max(topLeftTextY, hy - 5));
 
       const loB = slice[minBarLocal];
       const lx = xOf(minBarLocal);
@@ -1377,7 +1401,7 @@ def build_dashboard_html(
       ctx.restore();
     }}
 
-    // Hover crosshair + tooltip
+    // Hover crosshair + rich indicator tooltip
     if (hoverIdx !== null && hoverIdx >= startIdx && hoverIdx <= endIdx) {{
       const local = hoverIdx - startIdx;
       const b = slice[local];
@@ -1400,32 +1424,52 @@ def build_dashboard_html(
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      const lines = [
-        `日期: ${{b.date}}`,
-        `收盘: ${{fmtNum(b.close, 2)}}`,
-        `最高/最低: ${{fmtNum(b.high, 2)}} / ${{fmtNum(b.low, 2)}}`,
-        `距ATH回撤: ${{fmtPct(b.drawdown_pct, 2)}}`,
-      ];
-      if (ma20All[hoverIdx] != null) lines.push(`MA20: ${{fmtNum(ma20All[hoverIdx], 2)}}`);
-      if (ma50All[hoverIdx] != null) lines.push(`MA50: ${{fmtNum(ma50All[hoverIdx], 2)}}`);
-      if (ma200All[hoverIdx] != null) lines.push(`MA200: ${{fmtNum(ma200All[hoverIdx], 2)}}`);
+      const rangeHighDd = slicePeakHigh > 0 ? ((b.close / slicePeakHigh) - 1.0) * 100.0 : 0.0;
+      const m20 = ma20All[hoverIdx] != null ? fmtNum(ma20All[hoverIdx], 0) : "--";
+      const m50 = ma50All[hoverIdx] != null ? fmtNum(ma50All[hoverIdx], 0) : "--";
+      const m200 = ma200All[hoverIdx] != null ? fmtNum(ma200All[hoverIdx], 0) : "--";
 
-      const boxW = 186;
-      const boxH = lines.length * 16 + 12;
-      const boxX = x + 12 + boxW > padL + plotW ? Math.max(padL + 4, x - boxW - 12) : x + 12;
+      const rows = [
+        ["收盘价", fmtNum(b.close, 2), cssVar("--text-main")],
+        ["开/高/低", `${{fmtNum(b.open, 0)}} / ${{fmtNum(b.high, 0)}} / ${{fmtNum(b.low, 0)}}`, cssVar("--text-sub")],
+        ["距所选区间高点", fmtPct(rangeHighDd, 2), rangeHighDd < 0 ? cssVar("--neg") : cssVar("--pos")],
+        ["当时收盘ATH", fmtNum(b.running_close_ath, 2), cssVar("--accent")],
+        ["距当时ATH回撤", fmtPct(b.drawdown_pct, 2), Number(b.drawdown_pct) < 0 ? cssVar("--neg") : cssVar("--pos")],
+        ["MA20/50/200", `${{m20}} / ${{m50}} / ${{m200}}`, cssVar("--text-sub")],
+        ["成交量", fmtVol(b.volume), cssVar("--text-main")],
+      ];
+
+      const boxW = 248;
+      const boxH = 24 + rows.length * 17 + 8;
+      const boxX = x + 14 + boxW > padL + plotW ? Math.max(padL + 4, x - boxW - 14) : x + 14;
       const boxY = Math.min(padT + plotH - boxH - 4, Math.max(padT + 4, y - boxH / 2));
 
       ctx.fillStyle = cssVar("--bg-card");
       ctx.strokeStyle = cssVar("--accent");
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.1;
       ctx.fillRect(boxX, boxY, boxW, boxH);
       ctx.strokeRect(boxX, boxY, boxW, boxH);
 
+      ctx.font = "bold 12px monospace";
       ctx.fillStyle = cssVar("--text-main");
-      ctx.font = "11px monospace";
       ctx.textAlign = "left";
-      lines.forEach((txt, idx) => {{
-        ctx.fillText(txt, boxX + 8, boxY + 15 + idx * 16);
+      ctx.fillText(b.date, boxX + 10, boxY + 17);
+
+      ctx.strokeStyle = cssVar("--border-soft");
+      ctx.beginPath();
+      ctx.moveTo(boxX + 10, boxY + 22);
+      ctx.lineTo(boxX + boxW - 10, boxY + 22);
+      ctx.stroke();
+
+      ctx.font = "11px monospace";
+      rows.forEach(([k, v, col], idx) => {{
+        const ry = boxY + 37 + idx * 17;
+        ctx.fillStyle = cssVar("--text-sub");
+        ctx.textAlign = "left";
+        ctx.fillText(k, boxX + 10, ry);
+        ctx.fillStyle = col;
+        ctx.textAlign = "right";
+        ctx.fillText(v, boxX + boxW - 10, ry);
       }});
       ctx.restore();
     }}
@@ -1474,12 +1518,10 @@ def build_dashboard_html(
     ctx.lineWidth = 1.5;
     ctx.strokeRect(sx, 3, Math.max(4, ex - sx), plotH);
 
-    // Left & right handles
     ctx.fillStyle = cssVar("--accent");
     ctx.fillRect(sx - 3, 3 + plotH / 2 - 9, 6, 18);
     ctx.fillRect(ex - 3, 3 + plotH / 2 - 9, 6, 18);
 
-    // Full-history year-month ticks at bottom of navigator
     ctx.fillStyle = cssVar("--text-muted");
     ctx.font = "10px monospace";
     const tickCount = Math.min(7, bars.length);
@@ -1519,7 +1561,6 @@ def build_dashboard_html(
     const xOf = (i) => padL + (slice.length <= 1 ? plotW / 2 : (i / (slice.length - 1)) * plotW);
     const yOf = (d) => padT + ((maxDd - d) / (maxDd - minDd || 1)) * plotH;
 
-    // Reference lines at 0%, -5%, -10%, -20%
     const refs = [
       {{ val: 0, tag: "" }},
       {{ val: -5, tag: "-5% 回调" }},
@@ -1551,7 +1592,6 @@ def build_dashboard_html(
       ctx.restore();
     }});
 
-    // Fill area below 0%
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(xOf(0), yOf(0));
@@ -1582,7 +1622,6 @@ def build_dashboard_html(
       ctx.fillText(slice[idx].date, xOf(idx), height - 6);
     }}
 
-    // Hover indicator on underwater chart
     if (ddHoverIdx !== null && ddHoverIdx >= 0 && ddHoverIdx < slice.length) {{
       const b = slice[ddHoverIdx];
       const ddVal = ddSeries[ddHoverIdx];
@@ -1645,7 +1684,6 @@ def build_dashboard_html(
     }});
   }}
 
-  // Events
   document.getElementById("themeBtn").addEventListener("click", () => {{
     const root = document.documentElement;
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
