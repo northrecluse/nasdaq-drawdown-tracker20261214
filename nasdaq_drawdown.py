@@ -321,12 +321,7 @@ def fetch_daily_history(
     chunk_years: int = 5,
     timeout: int = 20,
 ) -> dict[str, Any]:
-    """Fetch true daily (1d) full history by chunking period1/period2 requests.
-
-    Yahoo Finance silently downsamples `range=max&interval=1d` to monthly/weekly bars
-    on long-lived indices such as ^IXIC. Querying recent bars plus 10-year period1/period2
-    windows guarantees true daily OHLCV granularity across the entire history.
-    """
+    """Fetch true daily (1d) full history by chunking period1/period2 requests."""
     if years is not None and years <= 0:
         raise ValueError(f"years must be positive, got {years}")
 
@@ -1158,8 +1153,7 @@ def format_report(report: IndexDrawdownReport) -> str:
         lines.append(f"- 均线位置: {ma_summary}")
     if report.custom_peak is not None:
         lines.append(_format_peak_line(report.custom_peak))
-    return "
-".join(lines)
+    return "\n".join(lines)
 
 
 def _report_to_json_dict(report: IndexDrawdownReport, include_bars: bool = False) -> dict[str, Any]:
@@ -1221,8 +1215,7 @@ def _inject_time_sync_script(html_path: Path, sync_interval_sec: int = 60) -> No
 </script>
 """
     if "</body>" in content:
-        updated = content.replace("</body>", f"{sync_snippet}
-</body>", 1)
+        updated = content.replace("</body>", f"{sync_snippet}\n</body>", 1)
     else:
         updated = content + sync_snippet
     html_path.write_text(updated, encoding="utf-8")
@@ -1295,9 +1288,7 @@ def _run_once(args: argparse.Namespace) -> int:
     else:
         for idx, report in enumerate(reports):
             if idx > 0:
-                print("
-" + "=" * 60 + "
-")
+                print("\n" + "=" * 60 + "\n")
             print(format_report(report))
 
     if not args.no_dashboard:
@@ -1307,8 +1298,7 @@ def _run_once(args: argparse.Namespace) -> int:
         if args.sync_refresh_sec > 0:
             _inject_time_sync_script(output_path, sync_interval_sec=args.sync_refresh_sec)
         if not args.json:
-            print(f"
-看板已生成: {output_path.resolve()}")
+            print(f"\n看板已生成: {output_path.resolve()}")
         if args.open_browser:
             webbrowser.open(output_path.resolve().as_uri())
 
@@ -1414,8 +1404,7 @@ def main(argv: list[str] | None = None) -> int:
             if rc != 0:
                 print(f"[定时任务] 本次运行返回非零状态: {rc}", file=sys.stderr)
     except KeyboardInterrupt:
-        print("
-[定时任务] 已手动停止。")
+        print("\n[定时任务] 已手动停止。")
         return 0
     finally:
         if server is not None:
