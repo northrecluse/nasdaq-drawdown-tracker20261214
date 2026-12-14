@@ -11,6 +11,7 @@
     --bg-card-2: #0f172a;
     --bg-pill: #1e293b;
     --bg-input: #0b1220;
+    --bg-row-hover: rgba(56, 189, 248, 0.06);
     --border: #1f2937;
     --border-soft: rgba(148, 163, 184, 0.16);
     --text-main: #f8fafc;
@@ -29,6 +30,7 @@
     --ma200: #fb923c;
     --ath-line: #f43f5e;
     --w52-line: #f59e0b;
+    --ext-line: #10b981;
     --grid: rgba(148, 163, 184, 0.11);
     --crosshair: rgba(226, 232, 240, 0.45);
     --nav-mask: rgba(9, 13, 22, 0.72);
@@ -40,6 +42,7 @@
     --bg-card-2: #f8fafc;
     --bg-pill: #e2e8f0;
     --bg-input: #f8fafc;
+    --bg-row-hover: rgba(2, 132, 199, 0.05);
     --border: #e2e8f0;
     --border-soft: rgba(15, 23, 42, 0.12);
     --text-main: #0f172a;
@@ -58,6 +61,7 @@
     --ma200: #ea580c;
     --ath-line: #e11d48;
     --w52-line: #d97706;
+    --ext-line: #059669;
     --grid: rgba(15, 23, 42, 0.08);
     --crosshair: rgba(15, 23, 42, 0.35);
     --nav-mask: rgba(241, 245, 249, 0.74);
@@ -74,7 +78,7 @@
     background: var(--bg-body);
     color: var(--text-main);
     line-height: 1.45;
-    padding: 16px 20px 44px;
+    padding: 16px 20px 48px;
   }
 
   .container {
@@ -542,6 +546,87 @@
     background: var(--accent);
     color: #ffffff;
   }
+
+  /* Bottom 2-Column Analytical Tables */
+  .tables-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  @media (max-width: 1060px) {
+    .tables-2 {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .table-scroll {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  table.data-table th {
+    text-align: right;
+    color: var(--text-muted);
+    font-weight: 600;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  table.data-table th:first-child,
+  table.data-table td:first-child {
+    text-align: left;
+  }
+
+  table.data-table td {
+    text-align: right;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border-soft);
+    white-space: nowrap;
+  }
+
+  table.data-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  table.data-table tbody tr:hover {
+    background: var(--bg-row-hover);
+  }
+
+  .code-tag {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-left: 3px;
+  }
+
+  .ret-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .mini-bar-wrap {
+    width: 34px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-soft);
+    overflow: hidden;
+    display: inline-block;
+  }
+
+  .mini-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
 </style>
 </head>
 <body>
@@ -641,7 +726,7 @@
       </div>
 
       <div class="overlay-group" id="overlayGroup">
-        <button class="toggle-chip on" data-key="extremes" type="button"><span class="dot" style="background:var(--accent);"></span>区间高低</button>
+        <button class="toggle-chip on" data-key="extremes" type="button"><span class="dot" style="background:var(--ext-line);"></span>区间高低</button>
         <button class="toggle-chip on" data-key="ma20" type="button"><span class="dot" style="background:var(--ma20);"></span>MA20</button>
         <button class="toggle-chip on" data-key="ma50" type="button"><span class="dot" style="background:var(--ma50);"></span>MA50</button>
         <button class="toggle-chip on" data-key="ma200" type="button"><span class="dot" style="background:var(--ma200);"></span>MA200</button>
@@ -653,7 +738,7 @@
     <div class="chart-wrap">
       <canvas id="mainChart" height="390"></canvas>
       <div style="margin-top:8px;">
-        <canvas id="navChart" height="62"></canvas>
+        <canvas id="navChart" height="76"></canvas>
       </div>
     </div>
 
@@ -696,7 +781,7 @@
     <div class="section-head">
       <div>
         <div class="section-title">水下回撤深度走势（Underwater Drawdown）</div>
-        <div class="section-sub">实时展示所选时间区间内相对区间前高或历史总高的回撤深度（虚线为 -5% / -10% / -20% 跌幅参考线）</div>
+        <div class="section-sub">实时展示所选时间区间内相对区间前高的回撤深度（虚线为 -5% / -10% 调整 / -20% 熊市参考线）</div>
       </div>
       <div class="seg-group" id="ddModeGroup">
         <button class="seg-btn active" data-mode="window" type="button">相对所选区间高点</button>
@@ -704,7 +789,55 @@
       </div>
     </div>
     <div class="chart-wrap">
-      <canvas id="ddChart" height="210"></canvas>
+      <canvas id="ddChart" height="215"></canvas>
+    </div>
+  </div>
+
+  <!-- Bottom 2-Column Analytical Tables -->
+  <div class="tables-2">
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <div class="section-title">多周期涨跌幅与期间回撤</div>
+          <div class="section-sub">对比不同时间窗口下的收益、区间极值与距期间高点回撤</div>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>周期</th>
+              <th>涨跌幅</th>
+              <th>期间最低</th>
+              <th>期间最高</th>
+              <th>距该期高点跌幅</th>
+            </tr>
+          </thead>
+          <tbody id="periodTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <div class="section-title">近年年度收益与年内最大回撤</div>
+          <div class="section-sub">评估当前回撤幅度在近年历史波动中的所处水平</div>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>年份</th>
+              <th>年度涨跌</th>
+              <th>年内最大回撤</th>
+              <th>年末收盘</th>
+            </tr>
+          </thead>
+          <tbody id="annualTableBody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
@@ -729,6 +862,7 @@
   };
 
   let hoverIdx = null;
+  let ddHoverIdx = null;
   let dragState = null;
 
   const mainCanvas = document.getElementById("mainChart");
@@ -880,6 +1014,46 @@
     });
   }
 
+  function renderTables() {
+    const rep = REPORTS[activeIdx];
+
+    // Left table: Multi-period metrics
+    const pBody = document.getElementById("periodTableBody");
+    pBody.innerHTML = "";
+    const periods = rep.period_metrics || [];
+    const maxAbsRet = Math.max(10, ...periods.map((p) => Math.abs(Number(p.return_pct || 0))));
+
+    periods.forEach((p) => {
+      const ret = Number(p.return_pct || 0);
+      const isPos = ret >= 0;
+      const barPct = Math.min(100, Math.round((Math.abs(ret) / maxAbsRet) * 100));
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td><strong>${p.label}</strong> <span class="code-tag">(${p.code})</span></td>` +
+        `<td><span class="ret-cell"><span class="mini-bar-wrap"><span class="mini-bar-fill" style="width:${barPct}%;background:${isPos ? "var(--pos)" : "var(--neg)"};"></span></span><strong class="${isPos ? "pos-txt" : "neg-txt"}">${fmtPct(ret, 2)}</strong></span></td>` +
+        `<td>${fmtNum(p.period_low, 2)}</td>` +
+        `<td>${fmtNum(p.period_high, 2)}</td>` +
+        `<td class="neg-txt"><strong>${fmtPct(p.drawdown_from_high_pct, 2)}</strong></td>`;
+      pBody.appendChild(tr);
+    });
+
+    // Right table: Annual metrics (newest year on top)
+    const aBody = document.getElementById("annualTableBody");
+    aBody.innerHTML = "";
+    const annuals = [...(rep.annual_metrics || [])].reverse();
+    annuals.forEach((a) => {
+      const ret = Number(a.return_pct || 0);
+      const isPos = ret >= 0;
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td><strong>${a.year}</strong></td>` +
+        `<td class="${isPos ? "pos-txt" : "neg-txt"}"><strong>${fmtPct(ret, 2)}</strong></td>` +
+        `<td class="neg-txt"><strong>${fmtPct(a.max_drawdown_pct, 2)}</strong></td>` +
+        `<td>${fmtNum(a.year_end_close, 2)}</td>`;
+      aBody.appendChild(tr);
+    });
+  }
+
   function renderPeriodStats() {
     const bars = REPORTS[activeIdx].bars;
     const slice = bars.slice(startIdx, endIdx + 1);
@@ -972,7 +1146,7 @@
     const { ctx, width, height } = setupCanvas(mainCanvas, 390);
     const padL = 12;
     const padR = 72;
-    const padT = 18;
+    const padT = 22;
     const padB = 26;
     const plotW = Math.max(40, width - padL - padR);
     const plotH = Math.max(40, height - padT - padB);
@@ -1012,7 +1186,7 @@
       minVal = 0;
       maxVal = 100;
     }
-    const padY = (maxVal - minVal) * 0.08;
+    const padY = (maxVal - minVal) * 0.09;
     minVal -= padY;
     maxVal += padY;
 
@@ -1046,7 +1220,7 @@
     }
 
     // Reference lines: ATH & 52W High
-    function drawRefLine(price, color, label) {
+    function drawRefLine(price, color, label, offsetY = -5) {
       if (price < minVal || price > maxVal) return;
       const y = yOf(price);
       ctx.save();
@@ -1061,12 +1235,17 @@
       ctx.fillStyle = color;
       ctx.font = "11px sans-serif";
       ctx.textAlign = "right";
-      ctx.fillText(`${label} ${fmtNum(price, 2)}`, padL + plotW - 6, y - 5);
+      ctx.fillText(`${label} ${fmtNum(price, 0)}`, padL + plotW - 6, y + offsetY);
       ctx.restore();
     }
 
-    if (overlays.athLine) drawRefLine(rep.intraday_ath.peak_price, cssVar("--ath-line"), "全历史ATH");
-    if (overlays.w52Line) drawRefLine(rep.week_52_high.peak_price, cssVar("--w52-line"), "52周高点");
+    if (overlays.athLine) drawRefLine(rep.intraday_ath.peak_price, cssVar("--ath-line"), "全历史ATH", -5);
+    if (overlays.w52Line) {
+      const sameAsAth = Math.abs(rep.week_52_high.peak_price - rep.intraday_ath.peak_price) < 0.01;
+      if (!sameAsAth) {
+        drawRefLine(rep.week_52_high.peak_price, cssVar("--w52-line"), "52周高点", 12);
+      }
+    }
 
     // Moving averages
     function drawLineSeries(arr, color, width) {
@@ -1105,29 +1284,46 @@
     ctx.stroke();
     ctx.restore();
 
-    // Extremes callouts
+    // Extremes horizontal dashed lines + markers
     if (overlays.extremes && slice.length > 0) {
       const hiB = slice[maxBarLocal];
       const hx = xOf(maxBarLocal);
       const hy = yOf(hiB.high);
+      const extColor = cssVar("--ext-line");
+
       ctx.save();
-      ctx.fillStyle = cssVar("--pos");
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = extColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, hy);
+      ctx.lineTo(padL + plotW, hy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = extColor;
       ctx.beginPath();
       ctx.arc(hx, hy, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.font = "11px sans-serif";
-      ctx.textAlign = maxBarLocal > slice.length * 0.75 ? "right" : "left";
-      ctx.fillText(`区间最高 ${fmtNum(hiB.high, 2)} (${hiB.date})`, hx + (maxBarLocal > slice.length * 0.75 ? -6 : 6), hy - 7);
+      ctx.textAlign = "left";
+      ctx.fillText(`区间最高 ${fmtNum(hiB.high, 0)} (${hiB.date})`, padL + 6, hy - 5);
 
       const loB = slice[minBarLocal];
       const lx = xOf(minBarLocal);
       const ly = yOf(loB.low);
-      ctx.fillStyle = cssVar("--neg");
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, ly);
+      ctx.lineTo(padL + plotW, ly);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
       ctx.beginPath();
       ctx.arc(lx, ly, 4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.textAlign = minBarLocal > slice.length * 0.75 ? "right" : "left";
-      ctx.fillText(`区间最低 ${fmtNum(loB.low, 2)} (${loB.date})`, lx + (minBarLocal > slice.length * 0.75 ? -6 : 6), ly + 14);
+      ctx.textAlign = "right";
+      ctx.fillText(`区间最低 ${fmtNum(loB.low, 0)} (${loB.date})`, padL + plotW - 6, ly - 5);
       ctx.restore();
     }
 
@@ -1188,11 +1384,12 @@
   function drawNavigatorChart() {
     const bars = REPORTS[activeIdx].bars;
     if (!bars.length) return;
-    const { ctx, width, height } = setupCanvas(navCanvas, 62);
+    const { ctx, width, height } = setupCanvas(navCanvas, 76);
     const padL = 12;
     const padR = 72;
+    const axisH = 18;
     const plotW = Math.max(40, width - padL - padR);
-    const plotH = height - 10;
+    const plotH = height - axisH - 6;
 
     let minV = Infinity;
     let maxV = -Infinity;
@@ -1203,7 +1400,7 @@
     if (maxV <= minV) { minV = 0; maxV = 100; }
 
     const xFull = (i) => padL + (bars.length <= 1 ? 0 : (i / (bars.length - 1)) * plotW);
-    const yFull = (v) => 5 + (1 - (v - minV) / (maxV - minV)) * (plotH - 10);
+    const yFull = (v) => 4 + (1 - (v - minV) / (maxV - minV)) * (plotH - 6);
 
     ctx.strokeStyle = cssVar("--text-sub");
     ctx.lineWidth = 1.2;
@@ -1220,17 +1417,29 @@
     const ex = xFull(endIdx);
 
     ctx.fillStyle = cssVar("--nav-mask");
-    ctx.fillRect(padL, 4, Math.max(0, sx - padL), height - 8);
-    ctx.fillRect(ex, 4, Math.max(0, padL + plotW - ex), height - 8);
+    ctx.fillRect(padL, 3, Math.max(0, sx - padL), plotH);
+    ctx.fillRect(ex, 3, Math.max(0, padL + plotW - ex), plotH);
 
     ctx.strokeStyle = cssVar("--accent");
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(sx, 4, Math.max(4, ex - sx), height - 8);
+    ctx.strokeRect(sx, 3, Math.max(4, ex - sx), plotH);
 
     // Left & right handles
     ctx.fillStyle = cssVar("--accent");
-    ctx.fillRect(sx - 3, height / 2 - 9, 6, 18);
-    ctx.fillRect(ex - 3, height / 2 - 9, 6, 18);
+    ctx.fillRect(sx - 3, 3 + plotH / 2 - 9, 6, 18);
+    ctx.fillRect(ex - 3, 3 + plotH / 2 - 9, 6, 18);
+
+    // Full-history year-month ticks at bottom of navigator
+    ctx.fillStyle = cssVar("--text-muted");
+    ctx.font = "10px monospace";
+    const tickCount = Math.min(7, bars.length);
+    for (let t = 0; t < tickCount; t++) {
+      const idx = tickCount === 1 ? 0 : Math.round((t / (tickCount - 1)) * (bars.length - 1));
+      const label = bars[idx].date.slice(0, 7);
+      const x = xFull(idx);
+      ctx.textAlign = t === 0 ? "left" : t === tickCount - 1 ? "right" : "center";
+      ctx.fillText(label, x, height - 4);
+    }
   }
 
   function drawUnderwaterChart() {
@@ -1238,7 +1447,7 @@
     const slice = bars.slice(startIdx, endIdx + 1);
     if (!slice.length) return;
 
-    const { ctx, width, height } = setupCanvas(ddCanvas, 210);
+    const { ctx, width, height } = setupCanvas(ddCanvas, 215);
     const padL = 12;
     const padR = 72;
     const padT = 14;
@@ -1261,21 +1470,34 @@
     const yOf = (d) => padT + ((maxDd - d) / (maxDd - minDd || 1)) * plotH;
 
     // Reference lines at 0%, -5%, -10%, -20%
-    const refs = [0, -5, -10, -20];
+    const refs = [
+      { val: 0, tag: "" },
+      { val: -5, tag: "-5% 回调" },
+      { val: -10, tag: "-10% 调整" },
+      { val: -20, tag: "-20% 熊市" },
+    ];
     ctx.font = "11px monospace";
     refs.forEach((r) => {
-      if (r < minDd) return;
-      const y = yOf(r);
+      if (r.val < minDd) return;
+      const y = yOf(r.val);
       ctx.save();
-      if (r !== 0) ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = r === 0 ? cssVar("--grid") : "rgba(244, 63, 94, 0.35)";
+      if (r.val !== 0) ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = r.val === 0 ? cssVar("--grid") : "rgba(244, 63, 94, 0.35)";
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
+      ctx.setLineDash([]);
+
       ctx.fillStyle = cssVar("--text-muted");
       ctx.textAlign = "left";
-      ctx.fillText(`${r.toFixed(0)}%`, padL + plotW + 6, y + 4);
+      ctx.fillText(`${r.val.toFixed(1)}%`, padL + plotW + 6, y + 4);
+
+      if (r.tag) {
+        ctx.fillStyle = "rgba(244, 63, 94, 0.72)";
+        ctx.font = "10px sans-serif";
+        ctx.fillText(r.tag, padL + 6, y - 4);
+      }
       ctx.restore();
     });
 
@@ -1297,7 +1519,7 @@
       else ctx.lineTo(x, y);
     });
     ctx.strokeStyle = cssVar("--neg");
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
     ctx.restore();
 
@@ -1309,10 +1531,46 @@
       const idx = xTicks === 1 ? 0 : Math.round((t / (xTicks - 1)) * (slice.length - 1));
       ctx.fillText(slice[idx].date, xOf(idx), height - 6);
     }
+
+    // Hover indicator on underwater chart
+    if (ddHoverIdx !== null && ddHoverIdx >= 0 && ddHoverIdx < slice.length) {
+      const b = slice[ddHoverIdx];
+      const ddVal = ddSeries[ddHoverIdx];
+      const x = xOf(ddHoverIdx);
+      const y = yOf(ddVal);
+
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = cssVar("--crosshair");
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = cssVar("--neg");
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      const label = `${b.date} | 回撤 ${fmtPct(ddVal, 2)}`;
+      ctx.font = "11px monospace";
+      const tw = ctx.measureText(label).width + 14;
+      const bx = x + 10 + tw > padL + plotW ? Math.max(padL + 4, x - tw - 10) : x + 10;
+      ctx.fillStyle = cssVar("--bg-card");
+      ctx.strokeStyle = cssVar("--neg");
+      ctx.fillRect(bx, padT + 4, tw, 22);
+      ctx.strokeRect(bx, padT + 4, tw, 22);
+      ctx.fillStyle = cssVar("--text-main");
+      ctx.textAlign = "left";
+      ctx.fillText(label, bx + 7, padT + 19);
+      ctx.restore();
+    }
   }
 
   function renderAll() {
     renderHeaderAndCards();
+    renderTables();
     syncDateInputs();
     renderPeriodStats();
     drawMainChart();
@@ -1403,6 +1661,25 @@
   mainCanvas.addEventListener("mouseleave", () => {
     hoverIdx = null;
     drawMainChart();
+  });
+
+  ddCanvas.addEventListener("mousemove", (e) => {
+    const bars = REPORTS[activeIdx].bars;
+    const slice = bars.slice(startIdx, endIdx + 1);
+    if (!slice.length) return;
+    const rect = ddCanvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const padL = 12;
+    const padR = 72;
+    const plotW = Math.max(40, rect.width - padL - padR);
+    const ratio = Math.max(0, Math.min(1, (x - padL) / plotW));
+    ddHoverIdx = Math.round(ratio * (slice.length - 1));
+    drawUnderwaterChart();
+  });
+
+  ddCanvas.addEventListener("mouseleave", () => {
+    ddHoverIdx = null;
+    drawUnderwaterChart();
   });
 
   mainCanvas.addEventListener("mousedown", (e) => {
