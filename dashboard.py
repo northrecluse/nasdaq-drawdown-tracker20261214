@@ -1031,7 +1031,6 @@ def build_dashboard_html(
     document.getElementById("metaLine").textContent =
       `数据时间: ${{rep.market_time_utc}} | 数据粒度: ${{rep.data_granularity}} | 历史跨度: ${{firstD}} ~ ${{lastD}} (${{rep.bars.length.toLocaleString()}} 个交易日) | 前收: ${{prevStr}}`;
 
-    // 52W range
     const posPct = Number(rep.week_52_position_pct || 0);
     document.getElementById("w52PosText").textContent = `位于 52 周区间的 ${{posPct.toFixed(1)}}% 分位`;
     document.getElementById("w52Thumb").style.left = `${{Math.max(0, Math.min(100, posPct))}}%`;
@@ -1041,7 +1040,6 @@ def build_dashboard_html(
     document.getElementById("w52HighText").textContent =
       `高点 ${{fmtNum(rep.week_52_high.peak_price, 2)}} (${{fmtPct(rep.week_52_high.drawdown_pct, 2)}})`;
 
-    // 3 Peak cards
     function fillPeakCard(prefix, pk) {{
       document.getElementById(`${{prefix}}Pct`).textContent = fmtPct(pk.drawdown_pct, 2);
       const dtStr = pk.peak_date ? ` (${{pk.peak_date}})` : "";
@@ -1054,7 +1052,6 @@ def build_dashboard_html(
     fillPeakCard("athClose", rep.closing_ath);
     fillPeakCard("w52High", rep.week_52_high);
 
-    // MA & Vol card
     document.getElementById("vol1yText").textContent =
       rep.annualized_volatility_1y_pct !== null
         ? `1Y波动率: ${{Number(rep.annualized_volatility_1y_pct).toFixed(2)}}%`
@@ -1243,7 +1240,7 @@ def build_dashboard_html(
       maxVal = 100;
     }}
 
-    // Auto-scale Y axis strictly to active slice range + padding
+    // Strictly auto-scale Y axis to selected slice range so historical/52W peaks never squash earlier windows
     const padY = (maxVal - minVal) * 0.08;
     minVal -= padY;
     maxVal += padY;
@@ -1342,7 +1339,7 @@ def build_dashboard_html(
     ctx.stroke();
     ctx.restore();
 
-    // Top-left out-of-range ATH note if ATH > maxVal
+    // Top-left note when ATH exceeds selected range top
     let topLeftTextY = padT + 12;
     if (overlays.athLine && rep.intraday_ath.peak_price > maxVal) {{
       ctx.save();
@@ -1430,6 +1427,7 @@ def build_dashboard_html(
       const m200 = ma200All[hoverIdx] != null ? fmtNum(ma200All[hoverIdx], 0) : "--";
 
       const rows = [
+        ["日期", b.date, cssVar("--text-main")],
         ["收盘价", fmtNum(b.close, 2), cssVar("--text-main")],
         ["开/高/低", `${{fmtNum(b.open, 0)}} / ${{fmtNum(b.high, 0)}} / ${{fmtNum(b.low, 0)}}`, cssVar("--text-sub")],
         ["距所选区间高点", fmtPct(rangeHighDd, 2), rangeHighDd < 0 ? cssVar("--neg") : cssVar("--pos")],
@@ -1439,8 +1437,8 @@ def build_dashboard_html(
         ["成交量", fmtVol(b.volume), cssVar("--text-main")],
       ];
 
-      const boxW = 248;
-      const boxH = 24 + rows.length * 17 + 8;
+      const boxW = 252;
+      const boxH = rows.length * 17 + 12;
       const boxX = x + 14 + boxW > padL + plotW ? Math.max(padL + 4, x - boxW - 14) : x + 14;
       const boxY = Math.min(padT + plotH - boxH - 4, Math.max(padT + 4, y - boxH / 2));
 
@@ -1450,23 +1448,13 @@ def build_dashboard_html(
       ctx.fillRect(boxX, boxY, boxW, boxH);
       ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-      ctx.font = "bold 12px monospace";
-      ctx.fillStyle = cssVar("--text-main");
-      ctx.textAlign = "left";
-      ctx.fillText(b.date, boxX + 10, boxY + 17);
-
-      ctx.strokeStyle = cssVar("--border-soft");
-      ctx.beginPath();
-      ctx.moveTo(boxX + 10, boxY + 22);
-      ctx.lineTo(boxX + boxW - 10, boxY + 22);
-      ctx.stroke();
-
-      ctx.font = "11px monospace";
       rows.forEach(([k, v, col], idx) => {{
-        const ry = boxY + 37 + idx * 17;
-        ctx.fillStyle = cssVar("--text-sub");
+        const ry = boxY + 16 + idx * 17;
+        ctx.font = idx === 0 ? "bold 11px monospace" : "11px monospace";
+        ctx.fillStyle = idx === 0 ? cssVar("--text-main") : cssVar("--text-sub");
         ctx.textAlign = "left";
         ctx.fillText(k, boxX + 10, ry);
+        ctx.font = idx === 0 ? "bold 11px monospace" : "11px monospace";
         ctx.fillStyle = col;
         ctx.textAlign = "right";
         ctx.fillText(v, boxX + boxW - 10, ry);
