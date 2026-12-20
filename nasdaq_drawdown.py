@@ -1274,9 +1274,39 @@ def _run_once(args: argparse.Namespace) -> int:
         print(f"错误: {exc}", file=sys.stderr)
         return 1
 
+    fed_rates = None
+    if not getattr(args, "no_fed", False):
+        from fed_rates import (
+            FedRateError,
+            build_demo_fed_rate_history,
+            fetch_fed_rate_history,
+        )
+
+        if args.demo:
+            fed_rates = build_demo_fed_rate_history()
+        else:
+            earliest_bar_date = min(
+                (r.bars[0].date for r in reports if r.bars),
+                default=None,
+            )
+            try:
+                fed_rates = fetch_fed_rate_history(min_date=earliest_bar_date)
+            except FedRateError as exc:
+                print(
+                    f"警告: 未能获取美联储利率数据（{exc}），将仅展示股指数据。",
+                    file=sys.stderr,
+                )
+
     if args.json:
         if len(reports) == 1:
-            print(json.dumps(_report_to_json_dict(reports[0]), ensure_ascii=False, indent=2))
+            out_obj = _report_to_json_dict(reports[0])
+            if fed_rates is not None:
+                out_obj["fed_latest"] = {
+                    "date": fed_rates.latest_date,
+                    "rate_label": fed_rates.latest_label,
+                    "rate_mid": fed_rates.latest_mid,
+                }
+            print(json.dumps(out_obj, ensure_ascii=False, indent=2))
         else:
             print(
                 json.dumps(
@@ -1290,11 +1320,18 @@ def _run_once(args: argparse.Namespace) -> int:
             if idx > 0:
                 print("\n" + "=" * 60 + "\n")
             print(format_report(report))
+        if fed_rates is not None:
+            print(
+                f"\n美联储目标利率 ({fed_rates.latest_date}): {fed_rates.latest_label} "
+                f"(共 {len(fed_rates.nodes)} 个利率节点)"
+            )
 
     if not args.no_dashboard:
         from dashboard import write_dashboard
 
-        output_path = write_dashboard(reports, Path(args.output), is_demo=args.demo)
+        output_path = write_dashboard(
+            reports, Path(args.output), is_demo=args.demo, fed_rates=fed_rates
+        )
         if args.sync_refresh_sec > 0:
             _inject_time_sync_script(output_path, sync_interval_sec=args.sync_refresh_sec)
         if not args.json:
@@ -1355,6 +1392,11 @@ def main(argv: list[str] | None = None) -> int:
         "--demo",
         action="store_true",
         help="使用内置模拟数据生成离线演示看板（用于无网络时预览界面）。",
+    )
+    parser.add_argument(
+        "--no-fed",
+        action="store_true",
+        help="跳过从 FRED 拉取美联储联邦基金目标利率走势。",
     )
     parser.add_argument(
         "--cache-dir",
