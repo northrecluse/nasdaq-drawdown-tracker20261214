@@ -29,9 +29,44 @@ DEFAULT_HEADERS = {
     "Connection": "close",
 }
 
-# Pre-2008 single-rate baseline nodes (used only when DFEDTAR and cache are unavailable).
+# Pre-2008 single-rate baseline nodes (1990-2008, used when DFEDTAR and cache are unavailable).
 BASELINE_PRE_2008_NODES: tuple[tuple[str, float], ...] = (
-    ("2000-01-01", 5.50),
+    ("1990-01-01", 8.25),
+    ("1990-07-13", 8.00),
+    ("1990-10-29", 7.75),
+    ("1990-11-14", 7.50),
+    ("1990-12-07", 7.25),
+    ("1990-12-19", 7.00),
+    ("1991-01-09", 6.75),
+    ("1991-02-01", 6.25),
+    ("1991-03-08", 6.00),
+    ("1991-04-30", 5.75),
+    ("1991-08-06", 5.50),
+    ("1991-09-13", 5.25),
+    ("1991-10-30", 5.00),
+    ("1991-11-06", 4.75),
+    ("1991-12-06", 4.50),
+    ("1991-12-20", 4.00),
+    ("1992-04-09", 3.75),
+    ("1992-07-02", 3.25),
+    ("1992-09-04", 3.00),
+    ("1994-02-04", 3.25),
+    ("1994-03-22", 3.50),
+    ("1994-04-18", 3.75),
+    ("1994-05-17", 4.25),
+    ("1994-08-16", 4.75),
+    ("1994-11-15", 5.50),
+    ("1995-02-01", 6.00),
+    ("1995-07-06", 5.75),
+    ("1995-12-19", 5.50),
+    ("1996-01-31", 5.25),
+    ("1997-03-25", 5.50),
+    ("1998-09-29", 5.25),
+    ("1998-10-15", 5.00),
+    ("1998-11-17", 4.75),
+    ("1999-06-30", 5.00),
+    ("1999-08-24", 5.25),
+    ("1999-11-16", 5.50),
     ("2000-02-02", 5.75),
     ("2000-03-21", 6.00),
     ("2000-05-16", 6.50),
@@ -76,7 +111,7 @@ BASELINE_PRE_2008_NODES: tuple[tuple[str, float], ...] = (
     ("2008-10-29", 1.00),
 )
 
-# Built-in target-range baseline nodes (used only when both FRED and cache are unavailable).
+# Built-in target-range baseline nodes (2008-12-16 onward, used when FRED and cache are unavailable).
 BASELINE_RANGE_NODES: tuple[tuple[str, float, float], ...] = (
     ("2008-12-16", 0.00, 0.25),
     ("2015-12-17", 0.25, 0.50),
@@ -317,7 +352,7 @@ def build_fed_rate_history(
 
 
 def build_baseline_fed_rate_history() -> FedRateHistory:
-    """Build a compact offline baseline covering pre-2008 and post-2008 target rates."""
+    """Build a compact offline baseline covering 1990-2026 target rates."""
     timeline: list[tuple[str, float, float, bool]] = []
     for d, rate in BASELINE_PRE_2008_NODES:
         timeline.append((d, rate, rate, False))
@@ -406,11 +441,15 @@ def fetch_fed_rate_history_with_cache(
 ) -> tuple[FedRateHistory, str]:
     """Load cached rates first, attempt incremental FRED refresh, and persist updates."""
     cached = load_fed_rate_cache(cache_path)
-    base_history = merge_fed_rate_histories(
-        build_baseline_fed_rate_history(),
-        cached,
-        source="Baseline + Cache",
-    ) if cached is not None else build_baseline_fed_rate_history()
+    base_history = (
+        merge_fed_rate_histories(
+            build_baseline_fed_rate_history(),
+            cached,
+            source="Baseline + Cache",
+        )
+        if cached is not None
+        else build_baseline_fed_rate_history()
+    )
 
     try:
         live = fetch_fed_rate_history(min_date=min_date, timeout=timeout)
