@@ -30,10 +30,10 @@ jobs:
       - name: Run incremental fetch, save to cloud_data, and generate dashboard
         run: |
           python nasdaq_drawdown.py \
-            -s ^IXIC ^NDX \
+            -s ^IXIC ^NDX VOO DGRO SCHD \
             -o nasdaq_dashboard.html \
             --cloud-store cloud_data \
-            --sync-refresh-sec 60
+            --sync-refresh-sec 0
 
       - name: Commit and push updated data and dashboard
         run: |
@@ -41,7 +41,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add cloud_data/ nasdaq_dashboard.html
           if ! git diff --staged --quiet; then
-            git commit -m "chore: incremental Nasdaq update ($(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M BJT'))"
+            git commit -m "chore: incremental Nasdaq & ETF update ($(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M BJT'))"
             git push
           else
             echo "No data or dashboard changes to commit."
