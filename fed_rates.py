@@ -29,7 +29,54 @@ DEFAULT_HEADERS = {
     "Connection": "close",
 }
 
-# Built-in recent baseline nodes (used only when both FRED and cache are unavailable).
+# Pre-2008 single-rate baseline nodes (used only when DFEDTAR and cache are unavailable).
+BASELINE_PRE_2008_NODES: tuple[tuple[str, float], ...] = (
+    ("2000-01-01", 5.50),
+    ("2000-02-02", 5.75),
+    ("2000-03-21", 6.00),
+    ("2000-05-16", 6.50),
+    ("2001-01-03", 6.00),
+    ("2001-01-31", 5.50),
+    ("2001-03-20", 5.00),
+    ("2001-04-18", 4.50),
+    ("2001-05-15", 4.00),
+    ("2001-06-27", 3.75),
+    ("2001-08-21", 3.50),
+    ("2001-09-17", 3.00),
+    ("2001-10-02", 2.50),
+    ("2001-11-06", 2.00),
+    ("2001-12-11", 1.75),
+    ("2002-11-06", 1.25),
+    ("2003-06-25", 1.00),
+    ("2004-06-30", 1.25),
+    ("2004-08-10", 1.50),
+    ("2004-09-21", 1.75),
+    ("2004-11-10", 2.00),
+    ("2004-12-14", 2.25),
+    ("2005-02-02", 2.50),
+    ("2005-03-22", 2.75),
+    ("2005-05-03", 3.00),
+    ("2005-06-30", 3.25),
+    ("2005-08-09", 3.50),
+    ("2005-09-20", 3.75),
+    ("2005-11-01", 4.00),
+    ("2005-12-13", 4.25),
+    ("2006-01-31", 4.50),
+    ("2006-03-28", 4.75),
+    ("2006-05-10", 5.00),
+    ("2006-06-29", 5.25),
+    ("2007-09-18", 4.75),
+    ("2007-10-31", 4.50),
+    ("2007-12-11", 4.25),
+    ("2008-01-22", 3.50),
+    ("2008-01-30", 3.00),
+    ("2008-03-18", 2.25),
+    ("2008-04-30", 2.00),
+    ("2008-10-08", 1.50),
+    ("2008-10-29", 1.00),
+)
+
+# Built-in target-range baseline nodes (used only when both FRED and cache are unavailable).
 BASELINE_RANGE_NODES: tuple[tuple[str, float, float], ...] = (
     ("2008-12-16", 0.00, 0.25),
     ("2015-12-17", 0.25, 0.50),
@@ -270,8 +317,12 @@ def build_fed_rate_history(
 
 
 def build_baseline_fed_rate_history() -> FedRateHistory:
-    """Build a compact offline baseline so charts remain usable even on cold network failures."""
-    timeline = [(d, lo, hi, True) for d, lo, hi in BASELINE_RANGE_NODES]
+    """Build a compact offline baseline covering pre-2008 and post-2008 target rates."""
+    timeline: list[tuple[str, float, float, bool]] = []
+    for d, rate in BASELINE_PRE_2008_NODES:
+        timeline.append((d, rate, rate, False))
+    for d, lo, hi in BASELINE_RANGE_NODES:
+        timeline.append((d, lo, hi, True))
     return _rebuild_nodes_from_timeline(
         timeline, source="Built-in Baseline (Offline Fallback)"
     )
@@ -308,7 +359,11 @@ def load_fed_rate_cache(cache_path: Path) -> FedRateHistory | None:
             source=str(raw.get("source") or f"Cache ({cache_path.name})"),
             latest_date=str(raw.get("latest_date") or nodes[-1].date),
             latest_label=str(raw.get("latest_label") or nodes[-1].rate_label),
-            latest_mid=float(raw.get("latest_mid") if raw.get("latest_mid") is not None else nodes[-1].rate_mid),
+            latest_mid=float(
+                raw.get("latest_mid")
+                if raw.get("latest_mid") is not None
+                else nodes[-1].rate_mid
+            ),
             nodes=nodes,
         )
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
@@ -351,7 +406,11 @@ def fetch_fed_rate_history_with_cache(
 ) -> tuple[FedRateHistory, str]:
     """Load cached rates first, attempt incremental FRED refresh, and persist updates."""
     cached = load_fed_rate_cache(cache_path)
-    base_history = cached if cached is not None else build_baseline_fed_rate_history()
+    base_history = merge_fed_rate_histories(
+        build_baseline_fed_rate_history(),
+        cached,
+        source="Baseline + Cache",
+    ) if cached is not None else build_baseline_fed_rate_history()
 
     try:
         live = fetch_fed_rate_history(min_date=min_date, timeout=timeout)
@@ -360,23 +419,29 @@ def fetch_fed_rate_history_with_cache(
             live,
             source="FRED + Cache Sync",
         )
-        old_count = len(base_history.nodes) if cached is not None else 0
+        old_count = len(cached.nodes) if cached is not None else 0
         old_latest = cached.latest_date if cached is not None else ""
         try:
             save_fed_rate_cache(cache_path, merged)
         except OSError:
             pass
         if len(merged.nodes) > old_count or merged.latest_date != old_latest:
-            return merged, f"联网增量同步成功 -> 已更新缓存 ({cache_path}, 最新 {merged.latest_date} {merged.latest_label})"
+            return (
+                merged,
+                f"联网增量同步成功 -> 已更新缓存 ({cache_path}, 最新 {merged.latest_date} {merged.latest_label})",
+            )
         return merged, f"联网校验完成 -> 利率无新变动，使用缓存 ({cache_path})"
     except FedRateError as exc:
-        if cached is not None:
-            return cached, f"FRED 暂时超时（{exc}），已回退使用缓存 ({cache_path})"
         try:
             save_fed_rate_cache(cache_path, base_history)
         except OSError:
             pass
-        return base_history, f"FRED 暂时超时（{exc}），已回退使用内置基线并写入缓存 ({cache_path})"
+        if cached is not None:
+            return cached, f"FRED 暂时超时（{exc}），已回退使用缓存 ({cache_path})"
+        return (
+            base_history,
+            f"FRED 暂时超时（{exc}），已回退使用内置基线并写入缓存 ({cache_path})",
+        )
 
 
 def build_demo_fed_rate_history() -> FedRateHistory:
@@ -393,7 +458,7 @@ def build_demo_fed_rate_history() -> FedRateHistory:
         rate_label="3.75%-4.00%",
         previous_label="3.75%-4.00%",
     )
-    merged = merge_fed_rate_histories(
+    return merge_fed_rate_histories(
         base,
         FedRateHistory(
             source="Demo Sample (Offline Preview)",
@@ -404,4 +469,3 @@ def build_demo_fed_rate_history() -> FedRateHistory:
         ),
         source="Demo Sample (Offline Preview)",
     )
-    return merged
