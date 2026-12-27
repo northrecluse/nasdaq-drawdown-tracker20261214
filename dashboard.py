@@ -50,7 +50,7 @@ def generate_dashboard_html(
     }
     safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     primary = reports[0]
-    page_title = html_lib.escape(f"{primary.symbol} 纳斯达克多维走势与回撤看板")
+    page_title = html_lib.escape(f"{primary.symbol} 多维走势与回撤看板")
 
     return _HTML_TEMPLATE.replace("__PAGE_TITLE__", page_title).replace(
         "__DASHBOARD_JSON__", safe_json
@@ -198,6 +198,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       border-radius: 10px;
       padding: 3px;
       gap: 3px;
+      flex-wrap: wrap;
     }
 
     .tab-btn, .ctrl-btn {
@@ -634,7 +635,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
     <div class="topbar">
       <div class="brand">
-        <h1 id="pageHeading">纳斯达克指数多维分析看板</h1>
+        <h1 id="pageHeading">多维走势分析看板</h1>
         <span id="regimeBadge" class="badge"></span>
       </div>
       <div class="controls-row">
@@ -671,8 +672,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     <section class="card chart-card">
       <div class="chart-toolbar">
         <div class="chart-title-group">
-          <h2>指数价格走势与关键均线 / 高点参考</h2>
-          <p id="chartRangeSummary">拖动鼠标查看任意交易日点位、均线偏离与历史回撤</p>
+          <h2>价格走势与关键均线 / 高点 / 美联储利率参考</h2>
+          <p id="chartRangeSummary">拖动鼠标查看任意交易日点位、均线偏离、利率变动与历史回撤</p>
         </div>
         <div class="toolbar-actions">
           <div id="timeframeBtns" class="btn-group"></div>
@@ -693,7 +694,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <canvas id="rangeCanvas"></canvas>
       </div>
       <div class="range-hint">
-        <span>操作提示：拖动下方缩略图蓝框或左右手柄调整日期范围，或在走势图上左键拖拽平移、滚轮缩放（双击缩略图恢复全历史）</span>
+        <span>操作提示：拖动下方缩略图蓝框或左右手柄调整日期范围，或在走势图上左键拖拽平移、滚轮缩放（双击缩略图恢复全历史；当前标的和区间已自动保存）</span>
         <span id="rangeSpanInfo">--</span>
       </div>
       <div id="rangeStatsGrid" class="range-stats-grid"></div>
@@ -757,7 +758,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     </section>
 
     <div class="footer-note">
-      数据来源：Yahoo Finance Chart API ｜ 所有回撤均基于点位精确计算（跌幅 = (当前点位 - 高点) / 高点 × 100%）
+      数据来源：Yahoo Finance Chart API &amp; FRED ｜ 所有回撤均基于点位精确计算（跌幅 = (当前点位 - 高点) / 高点 × 100%）
     </div>
   </div>
 
@@ -787,6 +788,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ];
 
       const MIN_WINDOW_BARS = 5;
+      const STORAGE_KEY = "dashboard_view_state_v1";
+
+      const hasFedData = Boolean(fedRates && Array.isArray(fedRates.nodes) && fedRates.nodes.length);
 
       const state = {
         activeIndex: 0,
@@ -804,16 +808,99 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ma200: true,
           ath: true,
           w52: false,
-          fedRate: Boolean(fedRates && fedRates.nodes && fedRates.nodes.length),
+          fedRate: hasFedData,
         },
       };
 
-      function applyTimeframePreset(tfCode) {
+      function loadSavedViewState() {
+        const params = new URLSearchParams(window.location.search);
+        let saved = null;
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) saved = JSON.parse(raw);
+        } catch (_) {}
+
+        const symParam = params.get("sym") || (saved && saved.symbol);
+        if (symParam) {
+          const found = reports.findIndex(
+            (r) => r.symbol.toUpperCase() === symParam.toUpperCase()
+          );
+          if (found >= 0) state.activeIndex = found;
+        }
+
+        const ddParam = params.get("dd") || (saved && saved.drawdownMode);
+        if (ddParam === "range" || ddParam === "ath") {
+          state.drawdownMode = ddParam;
+        }
+
+        const bars = (reports[state.activeIndex] && reports[state.activeIndex].bars) || [];
+        if (!bars.length) return;
+
+        const startParam = params.get("start") || (saved && saved.startDate);
+        const endParam = params.get("end") || (saved && saved.endDate);
+        const tfParam = params.get("tf") || (saved && saved.timeframe);
+
+        if (startParam && endParam) {
+          let sIdx = bars.findIndex((b) => b[0] >= startParam);
+          if (sIdx === -1) sIdx = bars.length - 1;
+          let eIdx = -1;
+          for (let i = bars.length - 1; i >= 0; i--) {
+            if (bars[i][0] <= endParam) {
+              eIdx = i;
+              break;
+            }
+          }
+          if (eIdx === -1) eIdx = bars.length - 1;
+          if (sIdx > eIdx) [sIdx, eIdx] = [eIdx, sIdx];
+          state.startIdx = sIdx;
+          state.endIdx = eIdx;
+          state.timeframe = tfParam || "CUSTOM";
+          return;
+        }
+
+        const validTf = TIMEFRAMES.some((t) => t.code === tfParam) ? tfParam : "1Y";
+        applyTimeframePreset(validTf, false);
+      }
+
+      function persistViewState() {
+        const bars = (reports[state.activeIndex] && reports[state.activeIndex].bars) || [];
+        if (!bars.length) return;
+        const sym = reports[state.activeIndex].symbol;
+        const startDate = bars[state.startIdx][0];
+        const endDate = bars[state.endIdx][0];
+
+        try {
+          window.localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              symbol: sym,
+              timeframe: state.timeframe,
+              startDate,
+              endDate,
+              drawdownMode: state.drawdownMode,
+            })
+          );
+        } catch (_) {}
+
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set("sym", sym);
+          url.searchParams.set("tf", state.timeframe);
+          url.searchParams.set("start", startDate);
+          url.searchParams.set("end", endDate);
+          url.searchParams.set("dd", state.drawdownMode);
+          url.searchParams.delete("_t");
+          window.history.replaceState(null, "", url.toString());
+        } catch (_) {}
+      }
+
+      function applyTimeframePreset(tfCode, shouldPersist = true) {
         const bars = (reports[state.activeIndex] && reports[state.activeIndex].bars) || [];
         state.timeframe = tfCode;
         state.startIdx = getSliceStartIndex(bars, tfCode);
         state.endIdx = Math.max(0, bars.length - 1);
         state.hoverVisibleIdx = null;
+        if (shouldPersist) persistViewState();
       }
 
       function setRangeIndices(sIdx, eIdx, tfCode = "CUSTOM") {
@@ -835,6 +922,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         state.endIdx = e;
         state.timeframe = s === 0 && e === maxIdx ? "MAX" : tfCode;
         state.hoverVisibleIdx = null;
+        persistViewState();
         syncDateInputs();
         renderTimeframeButtons();
         drawCharts();
@@ -895,7 +983,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         { key: "ma200", label: "MA200", color: "#a855f7" },
         { key: "ath", label: "历史高点线", color: "#ef4444" },
         { key: "w52", label: "52周高点线", color: "#10b981" },
-        ...(fedRates && fedRates.nodes && fedRates.nodes.length
+        ...(hasFedData
           ? [{ key: "fedRate", label: "美联储利率", color: "#f472b6" }]
           : []),
       ];
@@ -995,6 +1083,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
       function renderSummaryAndTables() {
         const r = reports[state.activeIndex];
+        document.title = `${r.symbol} 多维走势与回撤看板`;
         document.getElementById("pageHeading").textContent = `${r.name} (${r.symbol}) 多维走势看板`;
 
         const badge = document.getElementById("regimeBadge");
@@ -1031,7 +1120,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             mainCls: r.intraday_ath.drawdown_pct < 0 ? "down" : "up",
             sub: [
               `盘中最高: ${fmtNum(r.intraday_ath.peak_price)} (${r.intraday_ath.peak_date || "--"})`,
-              `点数差: ${r.intraday_ath.points_diff >= 0 ? "+" : ""}${fmtNum(r.intraday_ath.points_diff)} 点`,
+              `价差: ${r.intraday_ath.points_diff >= 0 ? "+" : ""}${fmtNum(r.intraday_ath.points_diff)}`,
               `回本需涨: +${r.intraday_ath.recovery_needed_pct.toFixed(2)}%`,
             ],
           },
@@ -1041,7 +1130,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             mainCls: r.closing_ath.drawdown_pct < 0 ? "down" : "up",
             sub: [
               `收盘最高: ${fmtNum(r.closing_ath.peak_price)} (${r.closing_ath.peak_date || "--"})`,
-              `点数差: ${r.closing_ath.points_diff >= 0 ? "+" : ""}${fmtNum(r.closing_ath.points_diff)} 点`,
+              `价差: ${r.closing_ath.points_diff >= 0 ? "+" : ""}${fmtNum(r.closing_ath.points_diff)}`,
               `回本需涨: +${r.closing_ath.recovery_needed_pct.toFixed(2)}%`,
             ],
           },
@@ -1051,7 +1140,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             mainCls: r.week_52_high.drawdown_pct < 0 ? "down" : "up",
             sub: [
               `52周高点: ${fmtNum(r.week_52_high.peak_price)} (${r.week_52_high.peak_date || "--"})`,
-              `点数差: ${r.week_52_high.points_diff >= 0 ? "+" : ""}${fmtNum(r.week_52_high.points_diff)} 点`,
+              `价差: ${r.week_52_high.points_diff >= 0 ? "+" : ""}${fmtNum(r.week_52_high.points_diff)}`,
               `回本需涨: +${r.week_52_high.recovery_needed_pct.toFixed(2)}%`,
             ],
           },
@@ -1091,7 +1180,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             <div class="kpi-main ${cp.drawdown_pct < 0 ? "down" : "up"}">${fmtSignedPct(cp.drawdown_pct)}</div>
             <div class="kpi-sub">
               <span>参考高点: ${fmtNum(cp.peak_price)}</span>
-              <span>点数差: ${cp.points_diff >= 0 ? "+" : ""}${fmtNum(cp.points_diff)} 点</span>
+              <span>价差: ${cp.points_diff >= 0 ? "+" : ""}${fmtNum(cp.points_diff)}</span>
               <span>回本需涨: +${cp.recovery_needed_pct.toFixed(2)}%</span>
             </div>
           </div>`;
@@ -1099,7 +1188,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
         document.getElementById("kpiGrid").innerHTML = html;
 
-        // Period metrics table
         const periodBody = document.getElementById("periodTableBody");
         periodBody.innerHTML = (r.period_metrics || [])
           .map((p) => {
@@ -1121,7 +1209,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           })
           .join("");
 
-        // Annual metrics table
         const annualBody = document.getElementById("annualTableBody");
         annualBody.innerHTML = [...(r.annual_metrics || [])]
           .reverse()
@@ -1233,7 +1320,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       }
 
       function buildFedSeriesForVisible(visible) {
-        if (!fedRates || !fedRates.nodes || !fedRates.nodes.length || !visible.length) {
+        if (!hasFedData || !visible.length) {
           return null;
         }
         const nodes = fedRates.nodes;
@@ -1308,7 +1395,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             label: "所选区间涨跌",
             val: fmtSignedPct(rm.periodRet),
             valCls: retCls,
-            sub: `点数: ${rm.periodPts >= 0 ? "+" : ""}${fmtNum(rm.periodPts)} (${fmtNum(rm.startClose, 0)} → ${fmtNum(rm.endClose, 0)})`,
+            sub: `价差: ${rm.periodPts >= 0 ? "+" : ""}${fmtNum(rm.periodPts)} (${fmtNum(rm.startClose, 0)} → ${fmtNum(rm.endClose, 0)})`,
           },
           {
             label: "区间最高点 (盘中)",
@@ -1448,7 +1535,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const muted = cssVar("--text-muted");
         const accent = cssVar("--accent");
 
-        // Horizontal grid & Y labels
         ctx.font = "11px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
@@ -1465,7 +1551,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ctx.fillText(fmtNum(val, tickDigits), pad.left + plotW + 6, y);
         }
 
-        // X date ticks
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         const tickCount = Math.min(6, visible.length);
@@ -1475,7 +1560,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ctx.fillText(visible[i][0], xAt(i), pad.top + plotH + 8);
         }
 
-        // Reference horizontal lines
         const drawRefLine = (price, label, color, alignRight = false) => {
           const y = yAt(price);
           if (y < pad.top || y > pad.top + plotH) return;
@@ -1515,7 +1599,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           drawRefLine(w52Price, `52W高 ${fmtNum(w52Price, 0)}`, "#10b981", false);
         }
 
-        // Price area gradient
         const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
         grad.addColorStop(0, "rgba(59, 130, 246, 0.30)");
         grad.addColorStop(1, "rgba(59, 130, 246, 0.01)");
@@ -1532,7 +1615,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Price line
         ctx.beginPath();
         visible.forEach((b, i) => {
           const x = xAt(i);
@@ -1544,7 +1626,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Moving averages
         const drawMA = (arr, color) => {
           ctx.beginPath();
           let started = false;
@@ -1569,7 +1650,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (state.overlays.ma50) drawMA(mas.ma50, "#06b6d4");
         if (state.overlays.ma200) drawMA(mas.ma200, "#a855f7");
 
-        // Federal Reserve interest rate step curve & change-node annotations
         if (state.overlays.fedRate && fedInfo && fedInfo.endNode) {
           const fedMax = Math.max(1.0, fedInfo.maxUpper * 1.18);
           const fedMin = 0.0;
@@ -1653,11 +1733,10 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ctx.restore();
 
           const laneRightX = [-Infinity, -Infinity];
-          const sortedMarkers = [...fedInfo.changeMarkers];
           ctx.save();
           ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
 
-          sortedMarkers.forEach(({ idx, node }, mIdx) => {
+          fedInfo.changeMarkers.forEach(({ idx, node }, mIdx) => {
             const nx = xAt(idx);
             const ny = fedYAt(node.rate_mid);
             const isHike = node.change_bp > 0;
@@ -1717,7 +1796,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ctx.restore();
         }
 
-        // Selected-range peak & trough markers on curve
         if (state.overlays.rangeBounds) {
           const drawDot = (idx, yVal, color) => {
             const dx = xAt(idx);
@@ -1734,7 +1812,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           drawDot(rm.rangeLowIdx, visible[rm.rangeLowIdx][4], "#10b981");
         }
 
-        // Crosshair
         if (state.hoverVisibleIdx != null && visible[state.hoverVisibleIdx]) {
           const hi = state.hoverVisibleIdx;
           const x = xAt(hi);
@@ -1803,7 +1880,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ctx.fillText(`${val.toFixed(1)}%`, pad.left + plotW + 6, y);
         }
 
-        // Threshold lines: -5%, -10%, -20%
         [
           { v: -5, label: "-5%", color: "rgba(245, 158, 11, 0.55)" },
           { v: -10, label: "-10% 调整", color: "rgba(249, 115, 22, 0.65)" },
@@ -1835,7 +1911,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ctx.restore();
         });
 
-        // Underwater fill
         const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
         grad.addColorStop(0, "rgba(239, 68, 68, 0.08)");
         grad.addColorStop(1, "rgba(239, 68, 68, 0.42)");
@@ -1847,7 +1922,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Drawdown line
         ctx.beginPath();
         seriesDd.forEach((dd, i) => {
           const x = xAt(i);
@@ -1859,7 +1933,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        // X date ticks
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         const tickCount = Math.min(6, visible.length);
@@ -2239,16 +2312,21 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         );
       }
 
+      function syncDrawdownModeButtons() {
+        document.querySelectorAll("#drawdownModeBtns [data-dd-mode]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-dd-mode") === state.drawdownMode);
+        });
+        document.getElementById("drawdownSubtitle").textContent =
+          state.drawdownMode === "range"
+            ? "实时展示所选时间区间内相对区间前高的回撤深度（虚线为 -5% / -10% 调整 / -20% 熊市参考线）"
+            : "实时展示每个交易日收盘价相对于当时历史最高收盘价的回撤幅度（虚线为 -5% / -10% 调整 / -20% 熊市参考线）";
+      }
+
       document.querySelectorAll("#drawdownModeBtns [data-dd-mode]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.drawdownMode = btn.getAttribute("data-dd-mode") || "range";
-          document.querySelectorAll("#drawdownModeBtns [data-dd-mode]").forEach((b) => {
-            b.classList.toggle("active", b === btn);
-          });
-          document.getElementById("drawdownSubtitle").textContent =
-            state.drawdownMode === "range"
-              ? "实时展示所选时间区间内相对区间前高的回撤深度（虚线为 -5% / -10% 调整 / -20% 熊市参考线）"
-              : "实时展示每个交易日收盘价相对于当时历史最高收盘价的回撤幅度（虚线为 -5% / -10% 调整 / -20% 熊市参考线）";
+          syncDrawdownModeButtons();
+          persistViewState();
           drawCharts();
         });
       });
@@ -2271,17 +2349,19 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       window.addEventListener("resize", () => drawCharts());
 
       function renderAll() {
+        syncDrawdownModeButtons();
         syncDateInputs();
         renderControls();
         renderSummaryAndTables();
         drawCharts();
       }
 
-      applyTimeframePreset(state.timeframe);
+      loadSavedViewState();
       attachRangeBrush();
       attachChartInteractions("priceCanvas");
       attachChartInteractions("drawdownCanvas");
       renderAll();
+      persistViewState();
     })();
   </script>
 </body>
