@@ -1,4 +1,4 @@
-"""Fetch Nasdaq index data from Yahoo Finance, analyze multi-dimensional drawdowns, and generate an interactive dashboard."""
+"""Fetch Nasdaq index and ETF data from Yahoo Finance, analyze multi-dimensional drawdowns, and generate an interactive dashboard."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 import gzip
 from http.client import HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -50,6 +51,8 @@ SYMBOL_ALIASES = {
     "NDX": "^NDX",
     "NASDAQ100": "^NDX",
 }
+
+DEFAULT_SYMBOLS = ["^IXIC", "^NDX", "VOO", "DGRO", "SCHD"]
 
 BJT_TZ = timezone(timedelta(hours=8))
 
@@ -117,7 +120,7 @@ class AnnualMetric:
 
 @dataclass(frozen=True)
 class IndexDrawdownReport:
-    """Comprehensive multi-dimensional drawdown and trend report for an index."""
+    """Comprehensive multi-dimensional drawdown and trend report for an index or ETF."""
 
     symbol: str
     name: str
@@ -149,6 +152,25 @@ def normalize_symbol(raw_symbol: str) -> str:
     """Normalize common Nasdaq aliases into Yahoo Finance ticker symbols."""
     cleaned = raw_symbol.strip().upper()
     return SYMBOL_ALIASES.get(cleaned, cleaned)
+
+
+def _load_fed_rates_module() -> Any:
+    """Load fed_rates module, falling back to fed.rates.py if not renamed."""
+    try:
+        import fed_rates
+
+        return fed_rates
+    except ModuleNotFoundError:
+        alt_path = Path(__file__).resolve().parent / "fed.rates.py"
+        if not alt_path.exists():
+            raise
+        spec = importlib.util.spec_from_file_location("fed_rates", alt_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"无法加载美联储利率模块: {alt_path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["fed_rates"] = module
+        spec.loader.exec_module(module)
+        return module
 
 
 def _decode_http_body(raw_bytes: bytes, content_encoding: str | None) -> str:
@@ -880,7 +902,7 @@ def analyze_drawdown(
     chart_payload: dict[str, Any],
     custom_peak: float | None = None,
 ) -> IndexDrawdownReport:
-    """Compute comprehensive Nasdaq drawdown and trend metrics from a Yahoo chart payload."""
+    """Compute comprehensive drawdown and trend metrics from a Yahoo chart payload."""
     results = (chart_payload.get("chart") or {}).get("result") or []
     if not results:
         raise YahooFinanceError("Chart payload contains no result entries.")
@@ -1044,9 +1066,16 @@ def get_nasdaq_drawdown(
 def build_demo_payload(symbol: str = "^IXIC") -> dict[str, Any]:
     """Generate a synthetic multi-year Yahoo-compatible payload for offline dashboard preview."""
     norm = normalize_symbol(symbol)
-    is_ndx = norm == "^NDX"
-    base_price = 12800.0 if is_ndx else 11200.0
-    name = "NASDAQ-100" if is_ndx else "NASDAQ Composite"
+    preset_map = {
+        "^IXIC": (11200.0, "NASDAQ Composite", 0.00055, 0.0090, 4_200_000_000),
+        "^NDX": (12800.0, "NASDAQ-100", 0.00062, 0.0100, 1_500_000_000),
+        "VOO": (300.0, "Vanguard S&P 500 ETF", 0.00048, 0.0070, 5_500_000),
+        "DGRO": (42.0, "iShares Core Dividend Growth ETF", 0.00038, 0.0055, 2_200_000),
+        "SCHD": (58.0, "Schwab US Dividend Equity ETF", 0.00034, 0.0050, 3_600_000),
+    }
+    base_price, name, base_trend, base_wave, base_vol = preset_map.get(
+        norm, (100.0, norm, 0.00040, 0.0070, 1_000_000)
+    )
 
     start_ord = date(2020, 1, 2).toordinal()
     end_ord = date(2026, 12, 11).toordinal()
@@ -1063,14 +1092,14 @@ def build_demo_payload(symbol: str = "^IXIC") -> dict[str, Any]:
         if dt.weekday() >= 5:
             continue
         ts = int(datetime(dt.year, dt.month, dt.day, 21, 0, tzinfo=timezone.utc).timestamp())
-        trend = 0.00055
-        wave = 0.009 * math.sin(idx / 42.0) + 0.005 * math.cos(idx / 17.0)
+        trend = base_trend
+        wave = base_wave * math.sin(idx / 42.0) + (base_wave * 0.55) * math.cos(idx / 17.0)
         if dt.year == 2022:
-            trend = -0.0009
+            trend = -0.0009 if norm in ("^IXIC", "^NDX") else -0.00045
         elif dt.year == 2026 and dt.month >= 10:
-            trend = -0.0018
+            trend = -0.0018 if norm in ("^IXIC", "^NDX") else -0.0008
         prev = price
-        price = max(5000.0, price * (1.0 + trend + wave))
+        price = max(1.0, price * (1.0 + trend + wave))
         day_high = max(prev, price) * (1.0 + abs(0.004 * math.sin(idx)))
         day_low = min(prev, price) * (1.0 - abs(0.004 * math.cos(idx)))
 
@@ -1079,7 +1108,7 @@ def build_demo_payload(symbol: str = "^IXIC") -> dict[str, Any]:
         highs.append(round(day_high, 2))
         lows.append(round(day_low, 2))
         closes.append(round(price, 2))
-        volumes.append(int(4_200_000_000 + 800_000_000 * abs(math.sin(idx / 7.0))))
+        volumes.append(int(base_vol + base_vol * 0.2 * abs(math.sin(idx / 7.0))))
 
     return {
         "chart": {
@@ -1125,7 +1154,7 @@ def _format_peak_line(peak: PeakComparison) -> str:
 def format_report(report: IndexDrawdownReport) -> str:
     """Format an IndexDrawdownReport as a readable Chinese summary."""
     lines = [
-        f"指数: {report.name} ({report.symbol})",
+        f"标的: {report.name} ({report.symbol})",
         f"时间: {report.market_time_utc} | 数据粒度: {report.data_granularity} ({len(report.bars)} 个交易日)",
         f"当前点位: {report.current_price:,.2f} {report.currency} | 状态: {report.regime_label}",
     ]
@@ -1276,26 +1305,31 @@ def _run_once(args: argparse.Namespace) -> int:
 
     fed_rates = None
     if not getattr(args, "no_fed", False):
-        from fed_rates import (
-            FedRateError,
-            build_demo_fed_rate_history,
-            fetch_fed_rate_history,
-        )
+        try:
+            fed_mod = _load_fed_rates_module()
+            FedRateError = fed_mod.FedRateError
+            build_demo_fed_rate_history = fed_mod.build_demo_fed_rate_history
+            fetch_fed_rate_history = fed_mod.fetch_fed_rate_history
 
-        if args.demo:
-            fed_rates = build_demo_fed_rate_history()
-        else:
-            earliest_bar_date = min(
-                (r.bars[0].date for r in reports if r.bars),
-                default=None,
-            )
-            try:
-                fed_rates = fetch_fed_rate_history(min_date=earliest_bar_date)
-            except FedRateError as exc:
-                print(
-                    f"警告: 未能获取美联储利率数据（{exc}），将仅展示股指数据。",
-                    file=sys.stderr,
+            if args.demo:
+                fed_rates = build_demo_fed_rate_history()
+            else:
+                earliest_bar_date = min(
+                    (r.bars[0].date for r in reports if r.bars),
+                    default=None,
                 )
+                try:
+                    fed_rates = fetch_fed_rate_history(min_date=earliest_bar_date)
+                except FedRateError as exc:
+                    print(
+                        f"警告: 未能获取美联储利率数据（{exc}），将仅展示股指数据。",
+                        file=sys.stderr,
+                    )
+        except (ModuleNotFoundError, ImportError) as exc:
+            print(
+                f"警告: 未找到 fed_rates.py / fed.rates.py（{exc}），将跳过美联储利率曲线。",
+                file=sys.stderr,
+            )
 
     if args.json:
         if len(reports) == 1:
@@ -1344,14 +1378,14 @@ def _run_once(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="通过 Yahoo Finance 获取纳斯达克指数数据，计算多维度跌幅并生成交互式 HTML 看板。"
+        description="通过 Yahoo Finance 获取纳斯达克及 ETF 数据，计算多维度跌幅并生成交互式 HTML 看板。"
     )
     parser.add_argument(
         "-s",
         "--symbol",
         nargs="+",
-        default=["^IXIC"],
-        help="指数代码（支持多个，默认 ^IXIC；也支持 ^NDX / NDX）。",
+        default=DEFAULT_SYMBOLS,
+        help="指数/ETF 代码（支持多个，默认 ^IXIC ^NDX VOO DGRO SCHD）。",
     )
     parser.add_argument(
         "-p",
@@ -1411,8 +1445,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--sync-refresh-sec",
         type=int,
-        default=60,
-        help="看板时间同步与自动刷新检测间隔（秒，设为 0 禁用注入，默认 60）。",
+        default=0,
+        help="看板时间同步与自动刷新检测间隔（秒，设为 0 禁用强制整页刷新，默认 0）。",
     )
     parser.add_argument(
         "--serve-port",
