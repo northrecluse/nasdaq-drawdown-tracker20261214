@@ -1,12 +1,13 @@
 """Fetch and parse Federal Reserve target interest rate history from FRED."""
 
-from __future__ import annotations 
+from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
 import gzip
 from http.client import HTTPException
 import io
+import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -88,16 +89,16 @@ def parse_fred_csv(csv_text: str) -> list[tuple[str, float]]:
 
 def fetch_fred_csv(
     series_id: str,
-    timeout: int = 15,
-    max_attempts: int = 3,
+    timeout: int = 45,
+    max_attempts: int = 5,
 ) -> list[tuple[str, float]]:
-    """Download and parse a FRED CSV series with gzip and retries."""
+    """Download and parse a FRED CSV series with gzip and exponential backoff retries."""
     url = FRED_CSV_URL.format(series_id=series_id)
     last_error: Exception | None = None
 
     for attempt in range(max_attempts):
         if attempt > 0:
-            time.sleep(0.4 * attempt)
+            time.sleep(min(8.0, 1.2 * (2 ** (attempt - 1))))
         request = Request(url, headers=DEFAULT_HEADERS)
         try:
             with urlopen(request, timeout=timeout) as response:
@@ -219,15 +220,22 @@ def build_fed_rate_history(
 
 def fetch_fed_rate_history(
     min_date: str | None = None,
-    timeout: int = 15,
+    timeout: int = 45,
 ) -> FedRateHistory:
-    """Fetch Federal Reserve target rate history from FRED."""
+    """Fetch Federal Reserve target rate history from FRED with DFEDTAR timeout fallback."""
     single_rows: list[tuple[str, float]] = []
     if min_date is None or min_date < TARGET_RANGE_START_DATE:
-        single_rows = fetch_fred_csv("DFEDTAR", timeout=timeout)
+        try:
+            single_rows = fetch_fred_csv("DFEDTAR", timeout=timeout, max_attempts=4)
+        except FedRateError as exc:
+            print(
+                f"警告: DFEDTAR 拉取失败（{exc}），将降级仅使用 2008-12-16 后的目标利率区间。",
+                file=sys.stderr,
+            )
+            single_rows = []
 
-    lower_rows = fetch_fred_csv("DFEDTARL", timeout=timeout)
-    upper_rows = fetch_fred_csv("DFEDTARU", timeout=timeout)
+    lower_rows = fetch_fred_csv("DFEDTARL", timeout=timeout, max_attempts=5)
+    upper_rows = fetch_fred_csv("DFEDTARU", timeout=timeout, max_attempts=5)
     return build_fed_rate_history(single_rows, lower_rows, upper_rows)
 
 
