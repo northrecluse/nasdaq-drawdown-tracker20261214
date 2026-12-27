@@ -1195,7 +1195,7 @@ def _report_to_json_dict(report: IndexDrawdownReport, include_bars: bool = False
 
 
 def _inject_time_sync_script(html_path: Path, sync_interval_sec: int = 60) -> None:
-    """Inject time-synchronized clock and auto-refresh logic into generated HTML if not present."""
+    """Inject BJT clock & countdown bar without forcing page reloads that reset user ranges."""
     if not html_path.exists():
         return
     content = html_path.read_text(encoding="utf-8")
@@ -1207,7 +1207,6 @@ def _inject_time_sync_script(html_path: Path, sync_interval_sec: int = 60) -> No
 <script>
 {marker}
 (function() {{
-  const syncIntervalMs = Math.max(10, {int(sync_interval_sec)}) * 1000;
   const bar = document.createElement('div');
   bar.id = 'bjt-time-sync-bar';
   bar.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:9999;background:rgba(15,23,42,0.86);color:#e2e8f0;padding:6px 12px;border-radius:8px;font-size:12px;font-family:monospace;backdrop-filter:blur(6px);border:1px solid rgba(148,163,184,0.25);';
@@ -1235,11 +1234,6 @@ def _inject_time_sync_script(html_path: Path, sync_interval_sec: int = 60) -> No
 
   updateClockAndSchedule();
   setInterval(updateClockAndSchedule, 1000);
-  setInterval(() => {{
-    const url = new URL(window.location.href);
-    url.searchParams.set('_t', Date.now().toString());
-    window.location.replace(url.toString());
-  }}, syncIntervalMs);
 }})();
 </script>
 """
@@ -1305,15 +1299,32 @@ def _run_once(args: argparse.Namespace) -> int:
 
     fed_rates = None
     if not getattr(args, "no_fed", False):
+        fed_cache_path = (
+            (cloud_store_dir or cache_dir or Path("cloud_data")) / "fed_rates_cache.json"
+        )
         try:
             fed_mod = _load_fed_rates_module()
-            FedRateError = fed_mod.FedRateError
             build_demo_fed_rate_history = fed_mod.build_demo_fed_rate_history
-            fetch_fed_rate_history = fed_mod.fetch_fed_rate_history
+            fetch_fed_rate_history_with_cache = getattr(
+                fed_mod, "fetch_fed_rate_history_with_cache", None
+            )
 
             if args.demo:
                 fed_rates = build_demo_fed_rate_history()
+            elif callable(fetch_fed_rate_history_with_cache):
+                earliest_bar_date = min(
+                    (r.bars[0].date for r in reports if r.bars),
+                    default=None,
+                )
+                fed_rates, fed_status = fetch_fed_rate_history_with_cache(
+                    cache_path=fed_cache_path,
+                    min_date=earliest_bar_date,
+                    timeout=12,
+                )
+                print(f"[利率同步] {fed_status}", file=sys.stderr)
             else:
+                FedRateError = fed_mod.FedRateError
+                fetch_fed_rate_history = fed_mod.fetch_fed_rate_history
                 earliest_bar_date = min(
                     (r.bars[0].date for r in reports if r.bars),
                     default=None,
@@ -1325,9 +1336,9 @@ def _run_once(args: argparse.Namespace) -> int:
                         f"警告: 未能获取美联储利率数据（{exc}），将仅展示股指数据。",
                         file=sys.stderr,
                     )
-        except (ModuleNotFoundError, ImportError) as exc:
+        except (ModuleNotFoundError, ImportError, AttributeError) as exc:
             print(
-                f"警告: 未找到 fed_rates.py / fed.rates.py（{exc}），将跳过美联储利率曲线。",
+                f"警告: 未找到可用的 fed_rates 模块（{exc}），将跳过美联储利率曲线。",
                 file=sys.stderr,
             )
 
