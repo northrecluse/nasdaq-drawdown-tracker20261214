@@ -1,6 +1,6 @@
 """Fetch and parse Federal Reserve target interest rate history from FRED."""
 
-from __future__ import annotations
+from __future__ import annotations 
 
 import csv
 from dataclasses import dataclass
